@@ -2,8 +2,19 @@ import os
 import shutil
 import tarfile
 import xml.etree.ElementTree as ET
+import yaml
 
 def make_data_yaml(config):
+    """
+    Create a YOLO dataset configuration YAML file.
+
+    Args:
+        config: Configuration object containing dataset paths,
+                class names, and the number of classes.
+
+    Returns:
+        dict: Dictionary containing YOLO dataset configuration.
+    """
     data_config = {
         'path': str(config.YOLO_DIR),
         'train':"images/train",
@@ -29,6 +40,15 @@ def make_data_yaml(config):
     return data_config
 
 def get_xml_files(xml_dir):
+    """
+    Retrieve all XML annotation filenames from a directory.
+
+    Args:
+        xml_dir (str or Path): Directory containing XML annotation files.
+
+    Returns:
+        list: List of XML filenames.
+    """
     files = []
     for file in os.listdir(xml_dir):
         if not file.endswith(".xml"):
@@ -39,31 +59,57 @@ def get_xml_files(xml_dir):
     return files
 
 def extract_voc_dataset(src, local_tar, extract_path):
+    """
+    Copy and extract a PASCAL VOC dataset archive.
+
+    Args:
+        src (str or Path): Source path of the dataset archive.
+        local_tar (str or Path): Local path to save the copied archive.
+        extract_path (str or Path): Directory to extract the archive into.
+
+    Returns:
+        None
+    """
     shutil.copy2(src, local_tar)
 
-    os.makedirs(extract_path, exist_ok = True)
+    os.makedirs(extract_path, exist_ok=True)
 
     with tarfile.open(local_tar, 'r') as tar:
-        tar.extractall(path = extract_path)
+        tar.extractall(path=extract_path, filter='data')
 
-def pascal_to_yolo(xml_path, label_path, class_names):
+def pascal_to_yolo(xml_path, label_path, class_to_idx):
+    """
+    Convert PASCAL VOC XML annotations into YOLO format.
+
+    Bounding Box coordinates are converted from absolute pixel
+    coordinates (xmin, ymin, xmax, ymax) to normalized
+    coordinates (x_center, y_center, width, height).
+
+    Args:
+        xml_path (str or Path): Path to the PASCAL VOC XML file.
+        label_path (str or Path): Path to save the YOLO TXT annotation.
+        class_to_idx (dict): Dictionary mapping class names to class IDs.
+
+    Returns:
+        list: YOLO-formatted annotations for each valid object.
+    """
+
     tree = ET.parse(xml_path)
     root = tree.getroot()
 
     size = root.find('size')
     img_width = int(size.find('width').text)
     img_height = int(size.find('height').text)
-    depth = int(size.find('depth').text)
 
     annotations = []
 
     for obj in root.findall('object'):
         class_name = obj.find('name').text
 
-        if class_name not in class_names:
+        if class_name not in class_to_idx:
             continue
 
-        class_id = class_names.index(class_name)
+        class_id = class_to_idx[class_name]
 
         bbox = obj.find('bndbox')
 
@@ -88,12 +134,25 @@ def pascal_to_yolo(xml_path, label_path, class_names):
         )
 
 
-    with open(label_path, "w") as f:
+    with open(label_path, "w", encoding="utf-8") as f:
         f.write("\n".join(annotations))
     
     return annotations
 
-def pascal_folder_to_yolo(xml_dir, label_dir, class_names):
+def pascal_folder_to_yolo(xml_dir, label_dir, class_to_idx):
+    """
+    Convert all PASCAL VOC XML annotations in a directory
+    into YOLO TXT format.
+
+    Args:
+        xml_dir (str or Path): Directory containing XML annotation files.
+        label_dir (str or Path): Directory to save YOLO TXT files.
+        class_to_idx (dict): Dictionary mapping class names to class IDs.
+
+    Returns:
+        None
+    """
+
     os.makedirs(label_dir, exist_ok=True)
 
     for filename in os.listdir(xml_dir):
@@ -105,4 +164,4 @@ def pascal_folder_to_yolo(xml_dir, label_dir, class_names):
         txt_filename = os.path.splitext(filename)[0] + ".txt"
         label_path = os.path.join(label_dir, txt_filename)
 
-        pascal_to_yolo(xml_path, label_path, class_names)
+        pascal_to_yolo(xml_path, label_path, class_to_idx)

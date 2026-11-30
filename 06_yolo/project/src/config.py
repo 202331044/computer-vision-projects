@@ -30,17 +30,21 @@ class Config:
     DATA_YAML = YOLO_DIR / "data.yaml"
 
     # =====================================
-    # TRAIN / VALIDATION / TEST IMAGES
+    # TRAIN / VALIDATION IMAGES
     # =====================================
     TRAIN_IMG_DIR = YOLO_DIR / "images/train"
     VAL_IMG_DIR = YOLO_DIR / "images/val"
-    TEST_IMG_DIR = YOLO_DIR / "images/test"
 
     # =====================================
-    # TRAIN / VALIDATION / TEST LABELS
+    # TRAIN / VALIDATION LABELS
     # =====================================
     TRAIN_LABEL_DIR = YOLO_DIR / "labels/train"
     VAL_LABEL_DIR = YOLO_DIR / "labels/val"
+
+    # =====================================
+    # TEST IMAGES
+    # =====================================
+    TEST_IMG_DIR = YOLO_DIR / "images/test"
     TEST_LABEL_DIR = YOLO_DIR / "labels/test"
 
     # =====================================
@@ -69,4 +73,8 @@ class Config:
         "tvmonitor",
     ]
 
+    CLASS_TO_IDX = {
+        name: idx for idx, name in enumerate(CLASS_NAMES)
+    }
+    
     NUM_CLASSES = len(CLASS_NAMES)

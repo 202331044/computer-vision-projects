@@ -1,6 +1,6 @@
 # 06. YOLO
 
-Implement YOLO v1 from scratch using PyTorch and experiment with object detection on the PASCAL VOC dataset.
+Explore YOLO by implementing YOLOv1 from scratch using PyTorch and experimenting with pretrained YOLO models on various computer vision tasks using Ultralytics.
 
 ## 📚 Core Concepts
 
