@@ -4,6 +4,33 @@ import tarfile
 import xml.etree.ElementTree as ET
 import yaml
 
+def on_fit_epoch_end(trainer):
+    """
+    Print training and validation results after each epoch.
+    """
+    epoch = trainer.epoch + 1
+    total_epochs = trainer.epochs
+
+    metrics = trainer.metrics
+    loss = trainer.tloss
+    
+    print("\n" + "-" * 60)
+    print(f"Epoch [{epoch}/{total_epochs}] Results")
+    print("-" * 60)
+
+    # Training Loss
+    print(f"Box Loss       : {loss['box_loss'].item():.4f}")
+    print(f"Classification : {loss['cls_loss'].item():.4f}")
+    print(f"DFL Loss       : {loss['dfl_loss'].item():.4f}")
+
+    # Validation Metrics
+    print(f"Precision      : {metrics.get('metrics/precision(B)', 0) * 100:.2f}%")
+    print(f"Recall         : {metrics.get('metrics/recall(B)', 0) * 100:.2f}%")
+    print(f"mAP50          : {metrics.get('metrics/mAP50(B)', 0) * 100:.2f}%")
+    print(f"mAP50-95       : {metrics.get('metrics/mAP50-95(B)', 0) * 100:.2f}%")
+
+    print("-" * 60)
+
 def make_data_yaml(config):
     """
     Create a YOLO dataset configuration YAML file.
