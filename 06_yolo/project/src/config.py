@@ -3,6 +3,41 @@ from pathlib import Path
 class Config:
 
     # =====================================
+    # YOLO DATASET BASE DIRECTORY
+    # =====================================
+    BASE_DIR = Path("/content/drive/MyDrive/Colab Notebooks/06_yolo")
+    YOLO_DIR = BASE_DIR / "data/YOLO"
+    DATA_YAML = YOLO_DIR / "data.yaml"
+
+    # =====================================
+    # Train / Validation Setup
+    # =====================================
+    EPOCHS = 1
+    BATCH_SIZE = 32
+    IMAGE_SIZE = 640
+
+    # =====================================
+    # Model Setup
+    # =====================================
+    MODEL_NAME = "yolo11n.pt"
+
+    # =====================================
+    # Training Result Path
+    # =====================================
+    RUNS_DIR = BASE_DIR / "runs" / "detect"
+    EXPERIMENT_NAME = "exp1"
+
+    # =====================================
+    # Best Model Path
+    # =====================================
+    BEST_MODEL_PATH = (
+        RUNS_DIR /
+        f"{Path(MODEL_NAME).stem}_{EXPERIMENT_NAME}" /
+        "weights" /
+        "best.pt"
+    )
+
+    # =====================================
     # PASCAL VOC 2007
     # =====================================
     XML_2007_DIR = Path("/content/dataset/VOCdevkit/VOC2007/Annotations")
@@ -20,14 +55,7 @@ class Config:
     XML_2007_TEST_DIR = Path("/content/dataset/test/VOCdevkit/VOC2007/Annotations")
     IMG_2007_TEST_DIR = Path("/content/dataset/test/VOCdevkit/VOC2007/JPEGImages")
 
-    # =====================================
-    # YOLO DATASET BASE DIRECTORY
-    # =====================================
-    BASE_DIR = Path("/content/drive/MyDrive/Colab Notebooks/06_yolo")
 
-    YOLO_DIR = BASE_DIR / "data/YOLO"
-
-    DATA_YAML = YOLO_DIR / "data.yaml"
 
     # =====================================
     # TRAIN / VALIDATION IMAGES

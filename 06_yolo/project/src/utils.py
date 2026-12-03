@@ -11,6 +11,9 @@ def on_fit_epoch_end(trainer):
     epoch = trainer.epoch + 1
     total_epochs = trainer.epochs
 
+    if epoch > total_epochs:
+        return
+        
     metrics = trainer.metrics
     loss = trainer.tloss
     
