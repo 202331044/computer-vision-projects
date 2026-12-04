@@ -46,7 +46,7 @@ def make_data_yaml(config):
         dict: Dictionary containing YOLO dataset configuration.
     """
     data_config = {
-        'path': str(config.YOLO_DIR),
+        'path': str(config.DATA_DIR),
         'train':"images/train",
         'val':'images/val',
         'test':'images/test',

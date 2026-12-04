@@ -6,13 +6,14 @@ class Config:
     # YOLO DATASET BASE DIRECTORY
     # =====================================
     BASE_DIR = Path("/content/drive/MyDrive/Colab Notebooks/06_yolo")
-    YOLO_DIR = BASE_DIR / "data/YOLO"
-    DATA_YAML = YOLO_DIR / "data.yaml"
+    PROJ_DIR = BASE_DIR / "project"
+    DATA_DIR = BASE_DIR / "data/YOLO"
+    DATA_YAML = DATA_DIR / "data.yaml"
 
     # =====================================
     # Train / Validation Setup
     # =====================================
-    EPOCHS = 1
+    EPOCHS = 10
     BATCH_SIZE = 32
     IMAGE_SIZE = 640
 
@@ -24,14 +25,15 @@ class Config:
     # =====================================
     # Training Result Path
     # =====================================
-    RUNS_DIR = BASE_DIR / "runs" / "detect"
+    TRAINVAL_PROJECT_DIR = PROJ_DIR / "runs/detect/trainval"
+    TEST_PROJECT_DIR = PROJ_DIR / "runs/detect/test"
     EXPERIMENT_NAME = "exp1"
 
     # =====================================
     # Best Model Path
     # =====================================
     BEST_MODEL_PATH = (
-        RUNS_DIR /
+        TRAINVAL_PROJECT_DIR /
         f"{Path(MODEL_NAME).stem}_{EXPERIMENT_NAME}" /
         "weights" /
         "best.pt"
@@ -56,24 +58,23 @@ class Config:
     IMG_2007_TEST_DIR = Path("/content/dataset/test/VOCdevkit/VOC2007/JPEGImages")
 
 
-
     # =====================================
     # TRAIN / VALIDATION IMAGES
     # =====================================
-    TRAIN_IMG_DIR = YOLO_DIR / "images/train"
-    VAL_IMG_DIR = YOLO_DIR / "images/val"
+    TRAIN_IMG_DIR = DATA_DIR / "images/train"
+    VAL_IMG_DIR = DATA_DIR / "images/val"
 
     # =====================================
     # TRAIN / VALIDATION LABELS
     # =====================================
-    TRAIN_LABEL_DIR = YOLO_DIR / "labels/train"
-    VAL_LABEL_DIR = YOLO_DIR / "labels/val"
+    TRAIN_LABEL_DIR = DATA_DIR / "labels/train"
+    VAL_LABEL_DIR = DATA_DIR / "labels/val"
 
     # =====================================
     # TEST IMAGES
     # =====================================
-    TEST_IMG_DIR = YOLO_DIR / "images/test"
-    TEST_LABEL_DIR = YOLO_DIR / "labels/test"
+    TEST_IMG_DIR = DATA_DIR / "images/test"
+    TEST_LABEL_DIR = DATA_DIR / "labels/test"
 
     # =====================================
     # PASCAL VOC CLASSES

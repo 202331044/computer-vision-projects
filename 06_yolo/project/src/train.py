@@ -12,9 +12,10 @@ def train(config):
 
     print("=" * 60)
     print(f"{model_stem} Model Training")
-    print(f"Total Epochs   : {config.EPOCHS}")
-    print(f"Batch Size     : {config.BATCH_SIZE}")
-    print(f"Image Size     : {config.IMAGE_SIZE}")
+    print(f"Experiment Name : {experiment_name}")
+    print(f"Total Epochs    : {config.EPOCHS}")
+    print(f"Batch Size      : {config.BATCH_SIZE}")
+    print(f"Image Size      : {config.IMAGE_SIZE}")
     print("=" * 60)
 
     print(f"\n[1/2] Loading {model_stem} pretrained model...")
@@ -31,14 +32,13 @@ def train(config):
         epochs=config.EPOCHS,
         batch=config.BATCH_SIZE,
         imgsz=config.IMAGE_SIZE,
-        project=str(config.RUNS_DIR),
+        project=str(config.TRAINVAL_PROJECT_DIR),
         name=experiment_name
     )
 
     print("\n" + "=" * 60)
     print("[SUCCESS] Model training completed!")
+    print(f"Best Model      : {config.BEST_MODEL_PATH}")
     print("=" * 60)
-
-    print(f"\n{model_stem} Training Finished Successfully!")
 
     return results

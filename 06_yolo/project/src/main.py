@@ -11,9 +11,8 @@ LOGGER.setLevel(logging.ERROR)
 
 def main():
     #create_dataset(Config)
-    #train(Config)
-    evaluate(Config)
-    
+    train(Config)
+   # evaluate(Config)
 
 if __name__ == "__main__":
     main()
