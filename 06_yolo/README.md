@@ -1,6 +1,21 @@
 # 06. YOLO
 
-Explore YOLO by implementing YOLOv1 from scratch using PyTorch and experimenting with pretrained YOLO models on various computer vision tasks using Ultralytics.
+Explore YOLO by implementing YOLOv1 from scratch with PyTorch and experimenting with pretrained YOLO models on PASCAL VOC datasets using Ultralytics.
+
+## 🧩 Project Overview
+
+This project consists of two parts:
+
+- **YOLOv1 Implementation (`src/`)**
+  - Implemented the YOLOv1 object detection architecture from scratch using PyTorch.
+  - Explored the core components of the YOLOv1 model, including grid-based object detection and bounding box prediction.
+
+- **YOLO11n Object Detection (`project/`)**
+  - Trained a pretrained YOLO11n model using Ultralytics on the PASCAL VOC 2007 and 2012 datasets.
+  - Evaluated model performance on the PASCAL VOC 2007 test set.
+  - Analyzed training and validation metrics and visualized object detection results.
+
+---
 
 ## 📚 Core Concepts
 
@@ -380,5 +395,88 @@ $$
 \sum_{c \in classes}
 (p_i(c)-\hat{p}_i(c))^2
 $$
+
+---
+
+## 🚀 Experiments
+### Implementation from Scratch
+
+#### Model Configuration
+
+- Model: YOLOv1
+- Grid Size (S): 7 × 7
+- Number of Bounding Boxes per Grid Cell (B): 2
+- Number of Classes (C): 20
+- Input Image Size: 448 × 448
+- Output Tensor Shape: 7 × 7 × 30
+- Dropout Rate: 0.5
+
+--- 
+
+### Ultralytics YOLO on PASCAL VOC
+
+- Model: YOLO11n (Nano)
+- Dataset: PASCAL VOC 2007 + 2012
+- Task: Object Detection
+- Number of Classes: 20
+
+#### Data Configuration
+
+- Training Dataset: Combined 80% subsets from VOC 2007 and 2012 trainval sets
+- Validation Dataset: Combined 20% subsets from VOC 2007 and 2012 trainval sets
+- Test Dataset: PASCAL VOC 2007 test set
+- Train/Validation Split: 80:20
+
+#### Model Configuration
+
+- Model Architecture: YOLO11
+- Model Variant: YOLO11n (Nano)
+- Pretrained Weights: `yolo11n.pt`
+- Input Image Size: 640 × 640
+
+#### Training Setup
+
+- Epochs: 10
+- Batch Size: 32
+- Optimizer: AdamW (Ultralytics Auto)
+
+#### Results
+
+##### Training Results
+
+| **Metric** | **Epoch 1** | **Epoch 10** |
+| ---------- | ----------: | -----------: |
+| Precision | 63.17% | 73.73% |
+| Recall | 56.17% | 67.36% |
+| mAP@50 | 60.00% | 73.28% |
+| mAP@50-95 | 42.53% | 55.46% |
+| Box Loss | 0.9582 | 0.8724 |
+| Classification Loss | 1.3931 | 0.8609 |
+| DFL Loss | 1.2171 | 1.1652 |
+
+**Loss Metrics**
+- **Box Loss:** Measures the difference between predicted and ground-truth bounding box locations. Lower values indicate more accurate object localization.
+- **Classification Loss:** Measures the error in predicting object classes. Lower values indicate better classification performance.
+- **DFL (Distribution Focal Loss):** Helps refine bounding box coordinate predictions by learning their probability distributions. Lower values generally indicate more accurate localization.
+
+##### Test Results
+
+*Evaluation Dataset: PASCAL VOC 2007 test set.*
+
+| **Metric** | **Score** |
+| ---------- | --------: |
+| Precision | 78.37% |
+| Recall | 69.53% |
+| mAP@50 | 77.34% |
+| mAP@50-95 | 56.54% |
+
+##### Analysis
+
+- Training metrics fluctuated during the early epochs but showed consistent improvement from Epoch 5 onward.
+- All three loss values generally decreased, while Precision, Recall, and mAP improved.
+- Epoch 10 achieved the best overall training performance, with 73.28% mAP@50 and 55.46% mAP@50-95.
+- The evaluated checkpoint achieved 77.34% mAP@50 and 56.54% mAP@50-95 on the PASCAL VOC 2007 test set.
+
+👉 [View Notebook](./project/experiments/run.ipynb)
 
 ---
