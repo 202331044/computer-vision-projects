@@ -1,45 +1,86 @@
 
+
 import numpy as np
 import torch
 import torch.nn as nn
+import shutil
+import tarfile
+import os
 
-def build_optimizer(config, model):
-    if config.OPTIMIZER == 'SGD':
+def extract_voc_dataset(src, local_tar, extract_path):
+    """
+    Copy and extract a PASCAL VOC dataset archive.
+
+    Args:
+        src (str or Path): Source path of the dataset archive.
+        local_tar (str or Path): Local path to save the copied archive.
+        extract_path (str or Path): Directory to extract the archive into.
+
+    Returns:
+        None
+    """
+    shutil.copy2(src, local_tar)
+
+    os.makedirs(extract_path, exist_ok=True)
+
+    with tarfile.open(local_tar, 'r') as tar:
+        tar.extractall(path=extract_path, filter='data')
+
+def load_dataset(base_dir, extract_dir):
+    tar_filenames = ['VOCtrainval_06-Nov-2007.tar', 'VOCtrainval_11-May-2012.tar']
+
+    for tar_filename in tar_filenames:
+        src = base_dir / "data" / tar_filename
+        local_tar = f'/content/{tar_filename}'
+        extract_path = extract_dir
+
+        extract_voc_dataset(src, local_tar, extract_path)
+
+    tar_filename = 'VOCtest_06-Nov-2007.tar'
+    src = base_dir / "data" / tar_filename
+    local_tar = f'/content/{tar_filename}'
+    extract_path = extract_dir / 'test'
+        
+    extract_voc_dataset(src, local_tar, extract_path)
+
+def build_optimizer(model, opt_type, init_lr, momentum, weight_decay):
+    if opt_type.lower() == 'sgd':
         optimizer = torch.optim.SGD(
             model.parameters(),
-            lr=config.INITIAL_LR,
-            momentum=config.MOMENTUM,
-            weight_decay=config.WEIGHT_DECAY
+            lr=init_lr,
+            momentum=momentum,
+            weight_decay=weight_decay
         )
-    elif  config.OPTIMIZER == "Adam":
+    elif opt_type.lower() == 'adam':
         optimizer = torch.optim.Adam(
             model.parameters(),
-            lr=config.INITIAL_LR,
-            weight_decay=config.WEIGHT_DECAY
+            lr=init_lr,
+            weight_decay=weight_decay
         )
     else:
-        raise ValueError(f"Unsupported optimizer: { config.OPTIMIZER}")
+        raise ValueError(f"Unsupported optimizer: { opt_type}")
 
     return optimizer
 
-def adjust_learning_rate(config, optimizer, epoch):
-    if epoch < config.WARMUP_EPOCHS:
-        lr = config.INITIAL_LR \
-            + (config.MAX_LR - config.INITIAL_LR) \
-                * ((epoch + 1) / config.WARMUP_EPOCHS)
-    elif epoch < config.LR_STAGE_1:
-        lr = config.MAX_LR
-    elif epoch < config.LR_STAGE_2:
-        lr = config.INITIAL_LR 
-    elif epoch < config.LR_STAGE_3:
-        lr = config.MIN_LR
+def adjust_learning_rate(optimizer, epoch, base_lr, init_lr, warmup_epochs):
+    if epoch < warmup_epochs:
+        if warmup_epochs == 1:
+            lr = base_lr
+        else:
+            progress = epoch / (warmup_epochs - 1)
+            lr = init_lr + (base_lr - init_lr) * progress
+    elif epoch == 75:
+        lr = 0.001
+    elif epoch == 105:
+        lr = 0.0001
     else:
-        lr = config.MIN_LR
-        
+        return None
+
     for param_group in optimizer.param_groups:
         param_group['lr'] = lr
-    
+
     return lr
+
 
 def load_darknet_weights(model, weight_path, num_conv_layers=20):
 

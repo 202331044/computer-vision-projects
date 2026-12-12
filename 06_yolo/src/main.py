@@ -5,8 +5,8 @@ from torch.utils.data import DataLoader
 from train import train_model
 from model import YOLO
 from torch.utils.data import ConcatDataset
-from utils import load_darknet_weights, build_optimizer
-from config import Config
+from utils import load_darknet_weights, build_optimizer, load_dataset
+from config import Config as cf
 
 
 def run():
@@ -32,58 +32,71 @@ def run():
         None
     """
     
-    transform = transforms.ToTensor()
-
     model = YOLO(
-        Config.GRID_SIZE, 
-        Config.NUM_BOXES, 
-        Config.NUM_CLASSES,
-        Config.DROP_OUT
+        cf.GRID_SIZE, 
+        cf.NUM_BOXES, 
+        cf.NUM_CLASSES,
+        cf.DROP_OUT
     )
 
     model = load_darknet_weights(
         model=model,
-        weight_path=Config.WEIGHT_PATH,
-        num_conv_layers=Config.NUM_PRETRAINED_CONV_LAYERS
+        weight_path=cf.WEIGHT_PATH,
+        num_conv_layers=cf.NUM_PRETRAINED_CONV_LAYERS
     )
 
-    model.to(Config.DEVICE)
-    optimizer = build_optimizer(Config, model)
+    model.to(cf.DEVICE)
+
+    optimizer = build_optimizer(
+        model, 
+        cf.OPTIMIZER, 
+        cf.INITIAL_LR, 
+        cf.MOMENTUM, 
+        cf.WEIGHT_DECAY
+    )
+
+    load_dataset(cf.BASE_DIR, cf.EXTRACT_DIR)
+
+    transform = transforms.ToTensor()
 
     train_2007_dataset = VOCDataset(
         year='2007',
         image_set="train",
-        target_width=Config.TARGET_WIDTH, 
-        target_height=Config.TARGET_HEIGHT, 
-        grid_size=Config.GRID_SIZE,
-        transform=transform,
+        grid_size=cf.GRID_SIZE,
+        class_to_idx=cf.CLASS_TO_IDX,
+        width=cf.TARGET_WIDTH, 
+        height=cf.TARGET_HEIGHT,
+        transform=transform
     )
     
     train_2012_dataset = VOCDataset(
         year='2012',
         image_set="train",
-        target_width=Config.TARGET_WIDTH, 
-        target_height=Config.TARGET_HEIGHT, 
-        grid_size=Config.GRID_SIZE,
-        transform=transform,
+        grid_size=cf.GRID_SIZE,
+        class_to_idx=cf.CLASS_TO_IDX,
+        width=cf.TARGET_WIDTH, 
+        height=cf.TARGET_HEIGHT,
+        transform=transform
     )
 
     val_2007_dataset =  VOCDataset(
         year='2007',
         image_set="val",
-        target_width=Config.TARGET_WIDTH,
-        target_height=Config.TARGET_HEIGHT,
-        grid_size=Config.GRID_SIZE,
-        transform=transform,
+        grid_size=cf.GRID_SIZE,
+        class_to_idx=cf.CLASS_TO_IDX,
+        width=cf.TARGET_WIDTH, 
+        height=cf.TARGET_HEIGHT,
+        transform=transform
     )
 
     val_2012_dataset =  VOCDataset(
         year='2012',
         image_set="val",
-        target_width=Config.TARGET_WIDTH,
-        target_height=Config.TARGET_HEIGHT,
-        grid_size=Config.GRID_SIZE,
-        transform=transform,
+        grid_size=cf.GRID_SIZE,
+        class_to_idx=cf.CLASS_TO_IDX,
+        width=cf.TARGET_WIDTH, 
+        height=cf.TARGET_HEIGHT,
+        transform=transform
     )
 
     train_dataset = ConcatDataset([
@@ -98,22 +111,27 @@ def run():
 
     train_loader = DataLoader(
         train_dataset, 
-        batch_size=Config.BATCH_SIZE,
+        batch_size=cf.BATCH_SIZE,
         shuffle=True
     )
 
     val_loader = DataLoader(
         val_dataset, 
-        batch_size=Config.BATCH_SIZE,
+        batch_size=cf.BATCH_SIZE,
         shuffle=False,
     )
 
     train_model(
-        Config,
         model, 
-        train_loader, 
-        val_loader, 
+        train_loader,
+        val_loader,
         optimizer,
+        cf.GRID_SIZE, 
+        cf.NUM_BOXES, 
+        cf.DEVICE,
+        cf.EPOCHS,
+        cf.CHECKPOINT_PATH,
+        cf.BEST_MODEL_PATH
     )
 
 if __name__ == '__main__':

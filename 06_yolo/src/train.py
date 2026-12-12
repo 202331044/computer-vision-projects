@@ -1,14 +1,17 @@
 import torch
 from loss import yolo_loss, get_predictors, NMS, mAP
 from utils import adjust_learning_rate
-from config import Config
+from config import Config as cf
 import os
+import time
 
 def train(
-    config,
     model, 
     train_loader,
-    optimizer
+    optimizer,
+    grid_size,
+    num_boxes,
+    device
 ):
     """
     Train the YOLO model for one epoch.
@@ -23,11 +26,6 @@ def train(
     Returns:
         float: Average training loss weighted by batch size.
     """
-
-    grid_size = config.GRID_SIZE
-    num_boxes = config.NUM_BOXES
-    device = config.DEVICE
-
     model.train()
 
     total_loss = 0.0
@@ -43,14 +41,14 @@ def train(
 
         predictions = model(imgs)
 
-        predictors = get_predictors(targets, predictions, grid_size, num_boxes)
+        #predictors = get_predictors(targets, predictions, grid_size, num_boxes)
 
         loss = yolo_loss(
             targets, 
             predictions, 
             predictors, 
             grid_size, 
-            num_boxes, 
+            num_boxes,
         )
         
         loss.backward()
@@ -62,9 +60,11 @@ def train(
     return total_loss / total_size
 
 def evaluate(
-    config,
     model, 
-    val_loader, 
+    val_loader,
+    S,
+    B,
+    device
 ):
 
     """
@@ -123,9 +123,6 @@ def evaluate(
                     - cls (int): Predicted class ID.
     """
 
-    device = config.DEVICE
-    grid_size = config.GRID_SIZE
-    num_boxes = config.NUM_BOXES
 
     model.eval()
 
@@ -211,18 +208,19 @@ def evaluate(
     return total_loss / total_size, ground_truths, results
 
 def train_model(
-    config,
     model, 
     train_loader,
     val_loader,
     optimizer,
-    start_epoch=0
+    grid_size,
+    num_boxes,
+    device,
+    epochs,
+    checkpoint_path,
+    best_model_path
 ):
 
-    epochs = config.EPOCHS
-    checkpoint_path = config.CHECKPOINT_PATH
-    best_model_path = config.BEST_MODEL_PATH
-
+    start_epoch = 0
     best_loss = float('inf')
 
     # Resume training
@@ -244,19 +242,25 @@ def train_model(
     #     )
 
     for epoch in range(start_epoch, epochs):
+        epoch_start_time = time.perf_counter()
+
         print(f"\nEpoch [{epoch + 1}/{epochs}]")
 
         adjust_learning_rate(
-            config, 
             optimizer,
             epoch,
+            cf.BASE_LR,
+            cf.INITAL_LR,
+            cf.WARMUP_EPOCHS
         )
 
         train_loss = train(
-            config,
             model, 
             train_loader, 
-            optimizer, 
+            optimizer,
+            grid_size,
+            num_boxes,
+            device
         )
 
         val_loss, ground_truths, predictions = evaluate(
@@ -296,3 +300,11 @@ def train_model(
         )
 
         print(f"mAP: {map_score:.4f}")
+
+        # Calculate epoch time
+        epoch_time = time.perf_counter() - epoch_start_time
+
+        minutes = int(epoch_time // 60)
+        seconds = epoch_time % 60
+
+        print(f"Epoch Time: {minutes}m {seconds:.2f}s")

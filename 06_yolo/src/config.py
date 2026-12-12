@@ -1,6 +1,41 @@
 import torch
+from pathlib import Path
 
 class Config:
+    # =====================================
+    # YOLO DATASET BASE DIRECTORY
+    # =====================================
+    BASE_DIR = Path("/content/drive/MyDrive/Colab Notebooks/06_yolo")
+    DATA_DIR = BASE_DIR / 'data'
+    EXTRACT_DIR = Path('/content/dataset')
+
+    # =====================================
+    # PASCAL VOC CLASSES
+    # =====================================
+    CLASS_NAMES = [
+            "aeroplane",
+            "bicycle",
+            "bird",
+            "boat",
+            "bottle",
+            "bus",
+            "car",
+            "cat",
+            "chair",
+            "cow",
+            "diningtable",
+            "dog",
+            "horse",
+            "motorbike",
+            "person",
+            "pottedplant",
+            "sheep",
+            "sofa",
+            "train",
+            "tvmonitor",
+        ]
+    CLASS_TO_IDX  = { name: idx for idx, name in enumerate(CLASS_NAMES)}
+    NUM_CLASSES = len(CLASS_NAMES)
 
     # =========================
     # Model Configuration
@@ -76,4 +111,3 @@ class Config:
     CHECKPOINT_PATH = 'checkpoint.pth'
     # Path for saving the model with the lowest validation loss.
     BEST_MODEL_PATH = 'best_model.pth'
-    
