@@ -430,7 +430,7 @@ def yolo_loss(
         )
     pred_boxes_coord = pred_boxes[..., :4]
 
-    tgt_conf = iou(grid_size, pred_boxes_coord, tgt_boxes).detach()
+    tgt_conf = iou(grid_size, pred_boxes_coord, tgt_boxes.unsqueeze(-2)).detach()
     best_iou, best_pred_boxes_idx = torch.max(tgt_conf, dim=-1)
 
     best_idx = best_pred_boxes_idx.unsqueeze(-1).unsqueeze(-1)
@@ -472,7 +472,7 @@ def yolo_loss(
         targets[..., 5:][obj_mask],
         reduction='sum'
     )
-
+    
     loss = (
         lambda_coord * (loss_xy + loss_wh)
         + loss_obj_conf

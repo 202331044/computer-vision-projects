@@ -45,8 +45,7 @@ def train(
 
         loss = yolo_loss(
             targets, 
-            predictions, 
-            predictors, 
+            predictions,
             grid_size, 
             num_boxes,
         )
@@ -62,8 +61,8 @@ def train(
 def evaluate(
     model, 
     val_loader,
-    S,
-    B,
+    grid_size,
+    num_boxes,
     device
 ):
 
@@ -129,11 +128,10 @@ def evaluate(
     total_loss = 0.0
     total_size = 0
 
-    results = []
-    ground_truths = []
+    # results = []
+    # ground_truths = []
 
     with torch.no_grad():
-
         for imgs, targets, filenames in val_loader:
             imgs = imgs.to(device)
             targets = targets.to(device)
@@ -142,17 +140,16 @@ def evaluate(
 
             predictions = model(imgs)
 
-            predictors = get_predictors(
-                targets, 
-                predictions, 
-                grid_size, 
-                num_boxes,
-            )
+            # predictors = get_predictors(
+            #     targets, 
+            #     predictions, 
+            #     grid_size, 
+            #     num_boxes,
+            # )
 
             loss = yolo_loss(
                 targets, 
                 predictions, 
-                predictors,
                 grid_size, 
                 num_boxes, 
             )
@@ -160,52 +157,52 @@ def evaluate(
             total_loss += loss.item() * batch_size
             total_size += batch_size
 
-            # Collect ground-truth boxes and apply NMS
-            for filename, prediction, target in zip(
-                filenames, 
-                predictions, 
-                targets
-            ):
+            # # Collect ground-truth boxes and apply NMS
+            # for filename, prediction, target in zip(
+            #     filenames, 
+            #     predictions, 
+            #     targets
+            # ):
 
-                # Extract ground-truth boxes from the target grid
-                for row in range(grid_size):
-                    for col in range(grid_size):
-                        x, y, w, h, class_id, objectness = target[row, col]
+            #     # Extract ground-truth boxes from the target grid
+            #     for row in range(grid_size):
+            #         for col in range(grid_size):
+            #             x, y, w, h, class_id, objectness = target[row, col]
 
-                        if objectness.item() < 1:
-                            continue
+            #             if objectness.item() < 1:
+            #                 continue
 
-                        class_id = int(class_id.item())
+            #             class_id = int(class_id.item())
 
-                        ground_truths.append({
-                            'filename': filename,
-                            'box': [
-                                row, 
-                                col, 
-                                x.item(), 
-                                y.item(),
-                                w.item(), 
-                                h.item()
-                            ],
-                            'cls': class_id
-                        })
+            #             ground_truths.append({
+            #                 'filename': filename,
+            #                 'box': [
+            #                     row, 
+            #                     col, 
+            #                     x.item(), 
+            #                     y.item(),
+            #                     w.item(), 
+            #                     h.item()
+            #                 ],
+            #                 'cls': class_id
+            #             })
 
-                # Apply non-maximum suppression (NMS)
-                nms_results = NMS(
-                    config,
-                    prediction
-                )
+            #     # Apply non-maximum suppression (NMS)
+            #     nms_results = NMS(
+            #         config,
+            #         prediction
+            #     )
 
-                for img_result in nms_results:
-                    results.append({
-                        'filename' : filename, 
-                        'box': img_result[:6],
-                        'score': float(img_result[7]),
-                        'cls': int(img_result[8])
-                    })
+            #     for img_result in nms_results:
+            #         results.append({
+            #             'filename' : filename, 
+            #             'box': img_result[:6],
+            #             'score': float(img_result[7]),
+            #             'cls': int(img_result[8])
+            #         })
 
-
-    return total_loss / total_size, ground_truths, results
+    return total_loss / total_size
+    #return total_loss / total_size, ground_truths, results
 
 def train_model(
     model, 
@@ -250,7 +247,7 @@ def train_model(
             optimizer,
             epoch,
             cf.BASE_LR,
-            cf.INITAL_LR,
+            cf.INITIAL_LR,
             cf.WARMUP_EPOCHS
         )
 
@@ -263,48 +260,56 @@ def train_model(
             device
         )
 
-        val_loss, ground_truths, predictions = evaluate(
-            config,
+        # val_loss, ground_truths, predictions = evaluate(
+        #     config,
+        #     model, 
+        #     val_loader
+        # )
+
+        val_loss = evaluate(
             model, 
-            val_loader
+            val_loader,
+            grid_size,
+            num_boxes,
+            device
         )
 
         print(f"Train Loss:{train_loss:.4f}")
         print(f"Validation Loss:{val_loss:.4f}")
         
-        if best_loss > val_loss:
-            best_loss = val_loss
-            torch.save(model.state_dict(), best_model_path)
-            print(f"Best model saved (val_loss: {best_loss:.4f})")
+        # if best_loss > val_loss:
+        #     best_loss = val_loss
+        #     torch.save(model.state_dict(), best_model_path)
+        #     print(f"Best model saved (val_loss: {best_loss:.4f})")
 
-        checkpoint = {
-            'epoch': epoch,
-            'model_state_dict': model.state_dict(),
-            'optimizer_state_dict': optimizer.state_dict(),
-            'train_loss': train_loss,
-            'val_loss': val_loss,
-            'best_loss': best_loss,
-        }
+        # checkpoint = {
+        #     'epoch': epoch,
+        #     'model_state_dict': model.state_dict(),
+        #     'optimizer_state_dict': optimizer.state_dict(),
+        #     'train_loss': train_loss,
+        #     'val_loss': val_loss,
+        #     'best_loss': best_loss,
+        # }
 
-        temp_path = checkpoint_path + '.tmp'
+        # temp_path = checkpoint_path + '.tmp'
 
-        torch.save(checkpoint, temp_path)
-        os.replace(temp_path, checkpoint_path)
+        # torch.save(checkpoint, temp_path)
+        # os.replace(temp_path, checkpoint_path)
 
-        map_score = mAP(
-            predictions,
-            ground_truths,
-            config.GRID_SIZE,
-            config.NUM_CLASSES,
-            config.MAP_IOU_THRESHOLD
-        )
+        # map_score = mAP(
+        #     predictions,
+        #     ground_truths,
+        #     config.GRID_SIZE,
+        #     config.NUM_CLASSES,
+        #     config.MAP_IOU_THRESHOLD
+        # )
 
-        print(f"mAP: {map_score:.4f}")
+        # print(f"mAP: {map_score:.4f}")
 
-        # Calculate epoch time
-        epoch_time = time.perf_counter() - epoch_start_time
+        # # Calculate epoch time
+        # epoch_time = time.perf_counter() - epoch_start_time
 
-        minutes = int(epoch_time // 60)
-        seconds = epoch_time % 60
+        # minutes = int(epoch_time // 60)
+        # seconds = epoch_time % 60
 
-        print(f"Epoch Time: {minutes}m {seconds:.2f}s")
+        # print(f"Epoch Time: {minutes}m {seconds:.2f}s")

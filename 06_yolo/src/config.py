@@ -57,10 +57,8 @@ class Config:
     # Optimizer Configuration
     # =========================
     OPTIMIZER = "SGD"
-
+    BASE_LR = 1e-2
     INITIAL_LR = 1e-3
-    MAX_LR = 1e-2
-    MIN_LR = 1e-4
     MOMENTUM = 0.9
     WEIGHT_DECAY = 0.0005
     
