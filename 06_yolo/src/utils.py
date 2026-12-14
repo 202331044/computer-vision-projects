@@ -7,6 +7,45 @@ import shutil
 import tarfile
 import os
 
+def convert_boxes(bboxes, grid_size, num_boxes, num_classes):
+    """
+    Convert grid-relative bounding boxes to normalized image coordinates.
+
+    Args:
+        bboxes (Tensor): Input predictions or targets with shape
+            [S, S, B * 5 + C] for predictions or [S, S, 5 + C] for targets.
+        grid_size (int): Grid size (S).
+        num_boxes (int): Number of bounding box predictors (B).
+        num_classes (int): Number of object classes (C).
+
+    Returns:
+        Tensor: Converted bounding boxes with shape
+            [S * S * B, 5 + C].
+            Each row contains [x, y, w, h, objectness, class_probs].
+            All box coordinates are normalized relative to the image.
+    """
+    
+    class_probs = bboxes[..., num_boxes * 5:]
+    boxes = bboxes[..., : num_boxes * 5].reshape(grid_size, grid_size, num_boxes, 5)
+    
+    grid = torch.arange(grid_size, device=bboxes.device, dtype=bboxes.dtype)
+    row = grid.view(grid_size, 1, 1)
+    col = grid.view(1, grid_size, 1)
+
+    x, y, w, h, conf = boxes.unbind(-1)
+
+    x = (x + col) / grid_size
+    y = (y + row) / grid_size
+
+    converted_boxes = torch.stack([x, y, w, h, conf], dim=-1)
+    
+    class_probs = class_probs.unsqueeze(2).expand(-1, -1, num_boxes, -1)
+    results = torch.cat([
+        converted_boxes, class_probs
+    ], dim=-1)
+
+    return results.reshape(-1, 5 + num_classes)
+
 def extract_voc_dataset(src, local_tar, extract_path):
     """
     Copy and extract a PASCAL VOC dataset archive.

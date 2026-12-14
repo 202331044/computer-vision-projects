@@ -1,6 +1,6 @@
 import torch
 from loss import yolo_loss, get_predictors, NMS, mAP
-from utils import adjust_learning_rate
+from utils import adjust_learning_rate, convert_boxes
 from config import Config as cf
 import os
 import time
@@ -17,11 +17,12 @@ def train(
     Train the YOLO model for one epoch.
 
     Args:
-        config (Config): Configuration class containing model settings,
-            training hyperparameters, and device information.
         model (YOLO): YOLO model to train.
         train_loader (DataLoader): DataLoader for the training dataset.
         optimizer (Optimizer): Optimizer used to update model parameters.
+        grid_size (int): Number of grid cells along each image dimension.
+        num_boxes (int): Number of bounding box predictors per grid cell.
+        device (torch.device): Device used for training (CPU or GPU).
 
     Returns:
         float: Average training loss weighted by batch size.
@@ -61,75 +62,39 @@ def train(
 def evaluate(
     model, 
     val_loader,
+    device,
     grid_size,
     num_boxes,
-    device
+    num_classes,
+    nms_score_threshold,
+    nms_iou_threshold,
 ):
 
     """
     Evaluate the YOLO model on the validation dataset.
 
     Args:
-        config (Config): Configuration class containing model settings,
-            evaluation thresholds, and device information.
         model (YOLO): YOLO model to evaluate.
-        val_loader (DataLoader): DataLoader providing validation images
-            and their corresponding targets.
-
-    Tensor Shapes:
-        predictions (Tensor):
-        Shape: [batch_size, grid_size, grid_size, num_boxes * 5 + num_classes]
-            Each bounding box prediction contains:
-                - x, y: Predicted bounding box center coordinates.
-                - w, h: Predicted bounding box width and height.
-                - confidence: Predicted confidence score.
-            Class scores are normalized with softmax and sum to 1
-            across classes for each grid cell.
-
-        targets (Tensor):
-            Shape: [batch_size, grid_size, grid_size, 6]
-            Each grid cell contains:
-                - x_cell_offset, y_cell_offset: Bounding box center coordinates
-                relative to the assigned grid cell, normalized to [0, 1).
-                - bbox_w_ratio, bbox_h_ratio: Bounding box width and height
-                normalized by the target image dimensions.
-                - class_id: Integer index of the object class.
-                - objectness: 1 if an object is assigned to the cell,
-                otherwise 0.
-
-    Output Details:
-        detection (list):
-            NMS results for a single image. Each detection contains:
-                [row, col, x, y, w, h, box_idx, score, class_idx]
-            score: Confidence score multiplied by class probability.
+        val_loader (DataLoader): DataLoader for the validation dataset.
+        device (torch.device): Device used for evaluation.
+        grid_size (int): Number of grid cells along each image dimension.
+        num_boxes (int): Number of bounding box predictors per grid cell.
+        num_classes (int): Number of object classes.
+        nms_score_threshold (float): Confidence score threshold for filtering
+            predictions before applying NMS.
+        nms_iou_threshold (float): IoU threshold used for non-maximum suppression.
 
     Returns:
-        tuple:
-            - average_loss (float): Average validation loss weighted
-                by batch size.
-            - ground_truths (list[dict]): Ground-truth bounding boxes.
-                Each dictionary contains:
-                    - filename (str): Image filename.
-                    - box (list): Bounding box in the format
-                        [row, col, x, y, w, h].
-                    - cls (int): Ground-truth class ID.
-            - results (list[dict]): NMS-filtered predicted detections.
-                Each dictionary contains:
-                    - filename (str): Image filename.
-                    - box (list): Predicted bounding box in the format
-                        [row, col, x, y, w, h].
-                    - score (float): Detection score.
-                    - cls (int): Predicted class ID.
+        float: Average validation loss weighted by batch size.
     """
-
 
     model.eval()
 
     total_loss = 0.0
     total_size = 0
 
-    # results = []
-    # ground_truths = []
+    nms_results = []
+    ground_truths = []
 
     with torch.no_grad():
         for imgs, targets, filenames in val_loader:
@@ -139,13 +104,6 @@ def evaluate(
             batch_size = imgs.size(0)
 
             predictions = model(imgs)
-
-            # predictors = get_predictors(
-            #     targets, 
-            #     predictions, 
-            #     grid_size, 
-            #     num_boxes,
-            # )
 
             loss = yolo_loss(
                 targets, 
@@ -157,52 +115,35 @@ def evaluate(
             total_loss += loss.item() * batch_size
             total_size += batch_size
 
-            # # Collect ground-truth boxes and apply NMS
-            # for filename, prediction, target in zip(
-            #     filenames, 
-            #     predictions, 
-            #     targets
-            # ):
+            # Apply non-maximum suppression (NMS)
+            for idx in range(batch_size):
+                prediction = predictions[idx]
+                filename = filenames[idx]
 
-            #     # Extract ground-truth boxes from the target grid
-            #     for row in range(grid_size):
-            #         for col in range(grid_size):
-            #             x, y, w, h, class_id, objectness = target[row, col]
+                nms_result = NMS(
+                    prediction,
+                    filename,
+                    grid_size,
+                    num_boxes,
+                    num_classes,
+                    nms_score_threshold,
+                    nms_iou_threshold,
+                )
 
-            #             if objectness.item() < 1:
-            #                 continue
+                nms_results.extend(nms_result)
 
-            #             class_id = int(class_id.item())
-
-            #             ground_truths.append({
-            #                 'filename': filename,
-            #                 'box': [
-            #                     row, 
-            #                     col, 
-            #                     x.item(), 
-            #                     y.item(),
-            #                     w.item(), 
-            #                     h.item()
-            #                 ],
-            #                 'cls': class_id
-            #             })
-
-            #     # Apply non-maximum suppression (NMS)
-            #     nms_results = NMS(
-            #         config,
-            #         prediction
-            #     )
-
-            #     for img_result in nms_results:
-            #         results.append({
-            #             'filename' : filename, 
-            #             'box': img_result[:6],
-            #             'score': float(img_result[7]),
-            #             'cls': int(img_result[8])
-            #         })
+                gt_bboxes = convert_boxes(targets[idx], grid_size, num_boxes=1, num_classes=num_classes)
+                obj_mask = gt_bboxes[..., 4] > 0
+                valid_gt_bboxes = gt_bboxes[obj_mask]
+                
+                for gt_bbox in valid_gt_bboxes:
+                    ground_truths.append({
+                            'filename': filename,
+                            'box': gt_bbox[:4].tolist(),
+                            'class_id': gt_bbox[5:].argmax().item(),
+                        })
 
     return total_loss / total_size
-    #return total_loss / total_size, ground_truths, results
 
 def train_model(
     model, 
@@ -211,6 +152,9 @@ def train_model(
     optimizer,
     grid_size,
     num_boxes,
+    num_classes,
+    nms_score_threshold,
+    nms_iou_threshold,
     device,
     epochs,
     checkpoint_path,
@@ -260,19 +204,17 @@ def train_model(
             device
         )
 
-        # val_loss, ground_truths, predictions = evaluate(
-        #     config,
-        #     model, 
-        #     val_loader
-        # )
 
         val_loss = evaluate(
-            model, 
-            val_loader,
-            grid_size,
-            num_boxes,
-            device
-        )
+                    model, 
+                    val_loader,
+                    device,
+                    grid_size,
+                    num_boxes,
+                    num_classes,
+                    nms_score_threshold,
+                    nms_iou_threshold,
+                )
 
         print(f"Train Loss:{train_loss:.4f}")
         print(f"Validation Loss:{val_loss:.4f}")

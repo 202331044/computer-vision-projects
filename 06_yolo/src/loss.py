@@ -3,6 +3,284 @@ import numpy as np
 import sys
 import torch.nn.functional as F
 from sklearn.metrics import average_precision_score
+from utils import convert_boxes
+
+def NMS(
+    prediction,
+    filename,
+    grid_size,
+    num_boxes,
+    num_classes,
+    nms_score_threshold,
+    nms_iou_threshold,
+):
+    """
+    Apply class-wise non-maximum suppression (NMS) to a single image.
+
+    Args:
+        prediction (Tensor): Model prediction with shape
+            [S, S, B * 5 + C].
+        filename (str): Filename of the input image.
+        grid_size (int): Grid size (S).
+        num_boxes (int): Number of bounding box predictors (B).
+        num_classes (int): Number of object classes (C).
+        nms_score_threshold (float): Minimum detection score threshold.
+        nms_iou_threshold (float): IoU threshold for suppressing
+            overlapping bounding boxes.
+
+    Returns:
+        list[dict]: Detections remaining after NMS. Each dictionary contains:
+            filename (str): Input image filename.
+            box (list[float]): Bounding box in normalized image coordinates
+                [x, y, w, h].
+            conf (float): Predicted objectness confidence.
+            score (float): Detection score (objectness * class probability).
+            class_id (int): Predicted class index.
+
+    Notes:
+        - NMS is performed independently for each class.
+        - Detections are processed in descending order of detection score.
+    """
+
+    with torch.no_grad():
+        bboxes = convert_boxes(
+                                prediction, 
+                                grid_size, 
+                                num_boxes, 
+                                num_classes
+                            )
+        class_probs = bboxes[..., 5:]
+        class_prob, class_indices = torch.max(class_probs, dim=-1)
+        confidences = bboxes[..., 4]
+
+        scores = confidences * class_prob
+        bboxes = torch.cat([
+            bboxes[..., :5],
+            scores.unsqueeze(-1),
+            class_indices.unsqueeze(-1),
+        ], dim=-1)
+
+        score_mask = bboxes[..., 5] > nms_score_threshold
+        filtered_bboxes = bboxes[score_mask]
+
+        # Filter detections by score for each class
+        filtered_detections = [
+            filtered_bboxes[filtered_bboxes[..., -1] == idx] 
+            for idx in range(num_classes)
+        ]
+        # Detection format: [x, y, w, h, objectness, score, class_id]
+
+        # Apply NMS independently to each class
+        keep = []
+
+        for detections in filtered_detections:
+
+            if detections.shape[0] == 0:
+                continue
+
+            sorted_indices = torch.argsort(
+                detections[..., 5],
+                descending=True
+            )
+            sorted_detections = detections[sorted_indices]
+            
+            while sorted_detections.shape[0] > 0:
+                best_detection = sorted_detections[0]
+                keep.append(best_detection)
+
+                remaining = sorted_detections[1:]
+
+                if remaining.shape[0] == 0:
+                    break
+
+                iou_scores = iou(
+                    grid_size,
+                    best_detection[:4],
+                    remaining[..., :4],
+                    result_type='image'
+                )
+
+                sorted_detections = remaining[iou_scores <= nms_iou_threshold]
+
+        # Convert detections to a list of dictionaries
+        results = []
+
+        for detection in keep:
+
+            results.append({
+                'filename': filename,
+                'box': detection[:4].tolist(),
+                'conf': detection[4].item(),
+                'score': detection[5].item(),
+                'class_id': int(detection[6].item()),
+            })
+
+        return results
+
+
+def iou(grid_size, pred_box, target_box, result_type='image'):
+    """
+    Calculate the Intersection over Union (IoU) between bounding boxes.
+
+    Args:
+        grid_size (int): Grid size (S).
+        pred_box (Tensor): Predicted bounding boxes with shape
+            [..., 4].
+        target_box (Tensor): Target bounding boxes with shape
+            [..., 4].
+        result_type (str): Coordinate system used for IoU calculation.
+            'image': Use normalized image-space coordinates.
+            'grid': Scale coordinates to grid-space coordinates.
+
+    Returns:
+        Tensor: IoU values between predicted and target bounding boxes.
+            Shape: [...] (broadcasted shape of the input boxes).
+
+    Notes:
+        - Bounding boxes use the [x, y, w, h] format.
+        - x and y represent center coordinates, while w and h represent
+          bounding box width and height.
+        - Converts center coordinates to corner coordinates to calculate
+          intersection and union areas.
+    """
+
+    with torch.no_grad():
+        pred_x, pred_y, pred_w, pred_h = pred_box.unbind(dim=-1)
+        tgt_x, tgt_y, tgt_w, tgt_h = target_box.unbind(dim=-1)
+
+        pred_xy = torch.stack((pred_x, pred_y), dim=-1)
+        tgt_xy = torch.stack((tgt_x, tgt_y), dim=-1)
+        pred_wh = torch.stack((pred_w, pred_h), dim=-1)
+        tgt_wh = torch.stack((tgt_w, tgt_h), dim=-1)
+
+        if result_type == 'grid':
+            pred_xy = pred_xy * grid_size
+            tgt_xy = tgt_xy * grid_size
+
+            pred_wh = pred_wh * grid_size
+            tgt_wh = tgt_wh * grid_size
+
+        # Convert center coordinates to corner coordinates.
+        pred_min = pred_xy - pred_wh / 2
+        pred_max = pred_xy + pred_wh / 2
+        tgt_min = tgt_xy - tgt_wh / 2
+        tgt_max = tgt_xy + tgt_wh / 2
+
+        # Calculate the intersection area.
+        inter_wh = (torch.minimum(pred_max, tgt_max) - 
+                        torch.maximum(pred_min, tgt_min)).clamp(min=0)
+        intersection = inter_wh[..., 0] * inter_wh[..., 1]
+
+        # Calculate the union area.
+        pred_area = pred_wh[..., 0] * pred_wh[..., 1]
+        tgt_area = tgt_wh[..., 0] * tgt_wh[..., 1]
+        union = (pred_area + tgt_area - intersection).clamp(min = 1e-6)
+    
+        return intersection / union
+
+def yolo_loss(
+    targets, 
+    predictions,
+    grid_size, 
+    num_boxes, 
+):
+    """
+    Calculate the YOLO v1 loss for a batch of images.
+
+    Args:
+        targets (Tensor): Ground-truth labels with shape
+            [N, S, S, 5 + C].
+        predictions (Tensor): Model predictions with shape
+            [N, S, S, B * 5 + C].
+        grid_size (int): Grid size (S).
+        num_boxes (int): Number of bounding box predictors per grid cell (B).
+
+    Returns:
+        Tensor: Batch-normalized YOLO v1 loss.
+
+    Notes:
+        - Selects the responsible bounding box predictor based on the
+          highest IoU with the ground-truth box.
+        - Computes coordinate, object confidence, no-object confidence,
+          and classification losses.
+        - Applies lambda_coord and lambda_noobj to balance the loss terms.
+    """
+
+    lambda_coord = 5
+    lambda_noobj = 0.5
+
+    batch_size = targets.shape[0]
+
+    
+    # Identify grid cells containing objects
+    obj_mask = targets[..., 4] > 0
+    tgt_boxes = targets[ ..., :4]
+
+    # Reshape predictions into individual bounding box predictors
+    pred_boxes = predictions[..., :num_boxes * 5].reshape(
+            batch_size, grid_size, grid_size, num_boxes, 5
+        )
+    pred_boxes_coord = pred_boxes[..., :4]
+
+    # Select the responsible predictor based on the highest IoU
+    tgt_conf = iou(
+        grid_size, 
+        pred_boxes_coord, 
+        tgt_boxes.unsqueeze(-2), 
+        result_type='grid'
+    ).detach()
+    best_iou, best_pred_boxes_idx = torch.max(tgt_conf, dim=-1)
+
+    best_idx = best_pred_boxes_idx.unsqueeze(-1).unsqueeze(-1)
+    best_idx = best_idx.expand(-1, -1, -1, 1, 5)
+    responsible_boxes = torch.gather(pred_boxes, dim=-2, index=best_idx).squeeze(-2)
+
+    # Calculate coordinate and confidence losses
+    loss_xy = F.mse_loss(
+        responsible_boxes[..., :2][obj_mask],
+        tgt_boxes[..., :2][obj_mask],
+        reduction='sum')
+
+    loss_wh = F.mse_loss(
+        torch.sqrt(responsible_boxes[..., 2:4][obj_mask].clamp(min=1e-6)),
+        torch.sqrt(tgt_boxes[..., 2:4][obj_mask].clamp(min=1e-6)),
+        reduction='sum'
+    )
+
+    loss_obj_conf = F.mse_loss(
+        responsible_boxes[..., 4][obj_mask],
+        best_iou[obj_mask],
+        reduction='sum'
+    )
+
+    # Calculate no-object confidence loss
+    noobj_mask = torch.ones_like(pred_boxes[..., 4], dtype=torch.bool)
+    noobj_mask.scatter_(
+        dim=-1, 
+        index=best_pred_boxes_idx.unsqueeze(-1),
+        src=(~obj_mask).unsqueeze(-1)
+    )
+
+    loss_noobj_conf = torch.sum(
+        pred_boxes[..., 4][noobj_mask] ** 2
+    )
+
+    # Calculate classification loss
+    loss_class =  F.mse_loss(
+        predictions[..., num_boxes * 5:][obj_mask],
+        targets[..., 5:][obj_mask],
+        reduction='sum'
+    )
+    
+    # Combine loss terms and normalize by batch size
+    loss = (
+        lambda_coord * (loss_xy + loss_wh)
+        + loss_obj_conf
+        + lambda_noobj * loss_noobj_conf
+        + loss_class
+    )
+
+    return loss / batch_size
 
 def mAP(
     predictions,
@@ -188,99 +466,6 @@ def ap(
 
     return ap.item()
 
-def NMS(
-    config,
-    prediction
-):
-
-    """
-    Apply non-maximum suppression (NMS) to a single image.
-
-    Args:
-        prediction (Tensor):
-            Shape: [grid_size, grid_size, num_boxes * 5 + num_classes].
-
-    Returns:
-        list: NMS detections in the format
-            [row, col, x, y, w, h, box_idx, score, class_idx].
-
-        score: Confidence score multiplied by class probability.
-    """
-
-    grid_size = config.GRID_SIZE 
-    score_threshold = config.SCORE_THRESHOLD 
-    nms_iou_threshold = config.NMS_IOU_THRESHOLD 
-    num_boxes = config.NUM_BOXES 
-    num_classes = config.NUM_CLASSES 
-
-    with torch.no_grad():
-        # Filter detections by score for each class
-        filtered_detections = [[] for _ in range(num_classes)]
-
-        for row in range(grid_size):
-            for col in range(grid_size):
-                class_probs = prediction[row, col, num_boxes * 5:]
-                class_idx = class_probs.argmax().item()
-                class_prob = class_probs[class_idx].item()
-
-                for box_idx in range(num_boxes):
-                    start = box_idx * 5
-                    x, y, w, h, confidence = prediction[
-                        row, col, start: start + 5
-                    ].tolist()
-                    
-                    score = confidence * class_prob
-
-                    if score > score_threshold:
-                        filtered_detections[class_idx].append([
-                            row, 
-                            col,
-                            x,
-                            y,
-                            w,
-                            h,
-                            box_idx,
-                            score,
-                            class_idx,
-                        ])
-
-        # Apply NMS independently to each class
-        keep = []
-
-        for detections in filtered_detections:
-            detections.sort(key = lambda x : x[7], reverse=True)
-
-            while detections:
-                best_detection = detections.pop(0)
-                keep.append(best_detection)
-
-                row, col, x, y, w, h = best_detection[:6]
-                remaining = []
-
-                pred_box = torch.tensor([row, col, x, y, w, h])
-
-                for detection in detections:
-                    cmp_row, cmp_col, cmp_x, cmp_y, cmp_w, cmp_h = (
-                        detection[:6]
-                    )
-
-                    tgt_box = torch.tensor([
-                        cmp_row, cmp_col, cmp_x, cmp_y, cmp_w, cmp_h
-                    ])
-
-                    iou_score = iou(
-                        grid_size,
-                        pred_box,
-                        tgt_box,
-                    )
-
-                    if iou_score.item() <= nms_iou_threshold:
-                        remaining.append(detection)
-
-                detections = remaining
-
-        return keep
-
 def get_predictors(targets, predictions, grid_size, num_boxes):
     
     """
@@ -362,122 +547,3 @@ def get_predictors(targets, predictions, grid_size, num_boxes):
             batch_predictors.append(img_predictor)
 
         return torch.stack(batch_predictors)
-
-def iou(grid_size, pred_box, target_box):
-
-    """
-    Calculate IoU between predicted and target bounding boxes.
-
-    Args:
-        pred_box: [BATCH, S, S, B, 4], [x, y, w, h]
-        target_box: [BATCH, S, S, 4], [x, y, w, h]
-
-        x, y: cell-relative coordinates.
-        w, h: image-relative coordinates.
-
-    Returns:
-        IoU Tensor: [BATCH, S, S, B]
-    """
-
-    with torch.no_grad():
-        pred_x, pred_y, pred_w, pred_h = pred_box.unbind(dim=-1)
-        tgt_x, tgt_y, tgt_w, tgt_h = target_box.unbind(dim=-1)
-
-        pred_xy = torch.stack((pred_x, pred_y), dim=-1)
-        tgt_xy = torch.stack((tgt_x, tgt_y), dim=-1)
-        pred_wh = torch.stack((pred_w, pred_h), dim=-1)
-        tgt_wh = torch.stack((tgt_w, tgt_h), dim=-1)
-
-        pred_wh = pred_wh * grid_size
-        tgt_wh = tgt_wh * grid_size
-
-        # Convert center coordinates to corner coordinates.
-        pred_min = pred_xy - pred_wh / 2
-        pred_max = pred_xy + pred_wh / 2
-        tgt_min = tgt_xy - tgt_wh / 2
-        tgt_max = tgt_xy + tgt_wh / 2
-
-        # Calculate the intersection area.
-        inter_wh = (torch.minimum(pred_max, tgt_max) - 
-                        torch.maximum(pred_min, tgt_min)).clamp(min=0)
-        intersection = inter_wh[..., 0] * inter_wh[..., 1]
-
-        # Calculate the union area.
-        pred_area = pred_wh[..., 0] * pred_wh[..., 1]
-        tgt_area = tgt_wh[..., 0] * tgt_wh[..., 1]
-        union = (pred_area + tgt_area - intersection).clamp(min = 1e-6)
-    
-        return intersection / union
-
-def yolo_loss(
-    targets, 
-    predictions,
-    grid_size, 
-    num_boxes, 
-):
-    lambda_coord = 5
-    lambda_noobj = 0.5
-
-    batch_size = targets.shape[0]
-
-    # obj mask
-    obj_mask = targets[..., 4] > 0
-    
-    tgt_boxes = targets[ ..., :4]
-
-    pred_boxes = predictions[..., :num_boxes * 5].reshape(
-            batch_size, grid_size, grid_size, num_boxes, 5
-        )
-    pred_boxes_coord = pred_boxes[..., :4]
-
-    tgt_conf = iou(grid_size, pred_boxes_coord, tgt_boxes.unsqueeze(-2)).detach()
-    best_iou, best_pred_boxes_idx = torch.max(tgt_conf, dim=-1)
-
-    best_idx = best_pred_boxes_idx.unsqueeze(-1).unsqueeze(-1)
-    best_idx = best_idx.expand(-1, -1, -1, 1, 5)
-    responsible_boxes = torch.gather(pred_boxes, dim=-2, index=best_idx).squeeze(-2)
-
-    #Calculate loss
-    loss_xy = F.mse_loss(
-        responsible_boxes[..., :2][obj_mask],
-        tgt_boxes[..., :2][obj_mask],
-        reduction='sum')
-
-    loss_wh = F.mse_loss(
-        torch.sqrt(responsible_boxes[..., 2:4][obj_mask].clamp(min=1e-6)),
-        torch.sqrt(tgt_boxes[..., 2:4][obj_mask].clamp(min=1e-6)),
-        reduction='sum'
-    )
-
-    loss_obj_conf = F.mse_loss(
-        responsible_boxes[..., 4][obj_mask],
-        best_iou[obj_mask],
-        reduction='sum'
-    )
-
-    # noobj mask
-    noobj_mask = torch.ones_like(pred_boxes[..., 4], dtype=torch.bool)
-    noobj_mask.scatter_(
-        dim=-1, 
-        index=best_pred_boxes_idx.unsqueeze(-1),
-        src=(~obj_mask).unsqueeze(-1)
-    )
-
-    loss_noobj_conf = torch.sum(
-        pred_boxes[..., 4][noobj_mask] ** 2
-    )
-
-    loss_class =  F.mse_loss(
-        predictions[..., num_boxes * 5:][obj_mask],
-        targets[..., 5:][obj_mask],
-        reduction='sum'
-    )
-    
-    loss = (
-        lambda_coord * (loss_xy + loss_wh)
-        + loss_obj_conf
-        + lambda_noobj * loss_noobj_conf
-        + loss_class
-    )
-
-    return loss / batch_size

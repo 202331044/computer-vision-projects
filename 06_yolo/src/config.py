@@ -2,16 +2,16 @@ import torch
 from pathlib import Path
 
 class Config:
-    # =====================================
-    # YOLO DATASET BASE DIRECTORY
-    # =====================================
+    # =========================
+    # Dataset Paths
+    # =========================
     BASE_DIR = Path("/content/drive/MyDrive/Colab Notebooks/06_yolo")
     DATA_DIR = BASE_DIR / 'data'
     EXTRACT_DIR = Path('/content/dataset')
 
-    # =====================================
-    # PASCAL VOC CLASSES
-    # =====================================
+    # =========================
+    # Dataset Configuration
+    # =========================
     CLASS_NAMES = [
             "aeroplane",
             "bicycle",
@@ -34,6 +34,7 @@ class Config:
             "train",
             "tvmonitor",
         ]
+
     CLASS_TO_IDX  = { name: idx for idx, name in enumerate(CLASS_NAMES)}
     NUM_CLASSES = len(CLASS_NAMES)
 
@@ -46,6 +47,8 @@ class Config:
 
     TARGET_WIDTH = 448
     TARGET_HEIGHT = 448
+
+    DROP_OUT = 0.5
 
     # =========================
     # Training Configuration
@@ -63,7 +66,7 @@ class Config:
     WEIGHT_DECAY = 0.0005
     
     # =========================
-    # LR Scheduler
+    # Learning Rate Scheduler
     # =========================
     WARMUP_EPOCHS = 10
 
@@ -72,27 +75,20 @@ class Config:
     LR_STAGE_3 = 135
 
     # =========================
-    # Regularization
+    # Evaluation Configuration
     # =========================
-    DROP_OUT = 0.5
+    # Minimum detection score for retaining predicted bounding boxes.
+    # Detection score = objectness confidence * class probability.
+    NMS_SCORE_THRESHOLD = 0.4
 
-    # =========================
-    # Evaluation
-    # =========================
-    # Minimum detection score required to retain a predicted bounding box.
-    # Calculated as confidence multiplied by class probability.
-    SCORE_THRESHOLD = 0.4
-
-    # IoU threshold used by Non-Maximum Suppression (NMS).
-    # A detection is suppressed if its IoU with a higher-scoring
-    # detection of the same class exceeds this threshold.
+    # IoU threshold for suppressing overlapping detections of the same class.
     NMS_IOU_THRESHOLD = 0.5
     
-    # IoU threshold used to determine correct detections during mAP evaluation.
+    # IoU threshold for determining true positive detections during mAP evaluation..
     MAP_IOU_THRESHOLD = 0.5
     
     # =========================
-    # Device
+    # Device Configuration
     # =========================
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -103,9 +99,10 @@ class Config:
     NUM_PRETRAINED_CONV_LAYERS = 20
 
     # =========================
-    # Checkpoint
+    # Checkpoint Configuration
     # =========================
     # Path for saving and resuming the latest training state.
     CHECKPOINT_PATH = 'checkpoint.pth'
-    # Path for saving the model with the lowest validation loss.
+    
+    # Path for saving the model with the best validation performance.
     BEST_MODEL_PATH = 'best_model.pth'

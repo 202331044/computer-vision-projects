@@ -5,8 +5,7 @@ class YOLO(nn.Module):
 
     """
     YOLO v1-style object detection model.
-
-    Applies sigmoid to bounding box predictions and softmax to class scores.
+    Applies sigmoid activation to the model outputs.
 
     Output shape:
         [batch_size, grid_size, grid_size, num_boxes * 5 + num_classes]
@@ -78,6 +77,8 @@ class YOLO(nn.Module):
             * (self.num_boxes * 5 + self.num_classes),
         )
 
+        self.sigmoid = nn.Sigmoid()
+
     @staticmethod
     def block(in_channel, out_channel, kernel_size, stride=1, padding=0):
         return nn.Sequential(
@@ -109,6 +110,8 @@ class YOLO(nn.Module):
 
         out = self.fc2(out)
 
+        out = self.sigmoid(out)
+
         out = out.view(
             out.size(0),
             self.grid_size,
@@ -117,12 +120,3 @@ class YOLO(nn.Module):
         )
 
         return out
-        # # Apply sigmoid to bounding box coordinates and confidence
-        # boxes = torch.sigmoid(out[..., :self.num_boxes * 5])
-
-        # # Apply softmax to class scores
-        # classes  = torch.softmax(
-        #     out[..., self.num_boxes * 5:],
-        #     dim = -1,
-        # ) 
-        # return torch.cat((boxes, classes), dim = -1)
