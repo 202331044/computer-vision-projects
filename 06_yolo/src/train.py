@@ -1,6 +1,6 @@
 import torch
 from loss import yolo_loss, get_predictors, NMS, mAP
-from utils import adjust_learning_rate, convert_boxes
+from utils import adjust_learning_rate, convert_boxes, print_elapsed_time, load_checkpoint
 from config import Config as cf
 import os
 import time
@@ -42,8 +42,6 @@ def train(
 
         predictions = model(imgs)
 
-        #predictors = get_predictors(targets, predictions, grid_size, num_boxes)
-
         loss = yolo_loss(
             targets, 
             predictions,
@@ -68,6 +66,7 @@ def evaluate(
     num_classes,
     nms_score_threshold,
     nms_iou_threshold,
+    map_iou_threshold
 ):
 
     """
@@ -102,7 +101,7 @@ def evaluate(
             targets = targets.to(device)
 
             batch_size = imgs.size(0)
-
+            
             predictions = model(imgs)
 
             loss = yolo_loss(
@@ -143,7 +142,15 @@ def evaluate(
                             'class_id': gt_bbox[5:].argmax().item(),
                         })
 
-    return total_loss / total_size
+        map_score = mAP(
+            nms_results,
+            ground_truths,
+            grid_size,
+            num_classes,
+            iou_threshold = map_iou_threshold
+        )
+        
+    return total_loss / total_size, map_score
 
 def train_model(
     model, 
@@ -155,37 +162,24 @@ def train_model(
     num_classes,
     nms_score_threshold,
     nms_iou_threshold,
+    map_iou_threshold,
     device,
     epochs,
     checkpoint_path,
     best_model_path
 ):
 
-    start_epoch = 0
-    best_loss = float('inf')
+    start_epoch, best_loss = load_checkpoint(
+        checkpoint_path,
+        model,
+        optimizer,
+        device
+    )
 
-    # Resume training
-    # if os.path.exists(checkpoint_path):
-    #     checkpoint = torch.load(
-    #         checkpoint_path,
-    #         map_location=config.DEVICE,
-    #         weights_only=False
-    #     )
-
-    #     model.load_state_dict(checkpoint['model_state_dict'])
-    #     optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
-
-    #     start_epoch = checkpoint['epoch'] + 1
-
-    #     best_loss = checkpoint.get(
-    #         'best_loss',
-    #         float('inf')
-    #     )
-
-    for epoch in range(start_epoch, epochs):
+    for epoch in range(start_epoch, epochs + 1):
         epoch_start_time = time.perf_counter()
 
-        print(f"\nEpoch [{epoch + 1}/{epochs}]")
+        print(f"\nEpoch [{epoch}/{epochs}]")
 
         adjust_learning_rate(
             optimizer,
@@ -194,6 +188,8 @@ def train_model(
             cf.INITIAL_LR,
             cf.WARMUP_EPOCHS
         )
+
+        train_start_time = time.perf_counter()
 
         train_loss = train(
             model, 
@@ -204,54 +200,48 @@ def train_model(
             device
         )
 
+        print_elapsed_time("Train Time", train_start_time, device)
 
-        val_loss = evaluate(
-                    model, 
-                    val_loader,
-                    device,
-                    grid_size,
-                    num_boxes,
-                    num_classes,
-                    nms_score_threshold,
-                    nms_iou_threshold,
-                )
+        val_start_time = time.perf_counter()
 
-        print(f"Train Loss:{train_loss:.4f}")
-        print(f"Validation Loss:{val_loss:.4f}")
+        val_loss, map_score = evaluate(
+            model, 
+            val_loader,
+            device,
+            grid_size,
+            num_boxes,
+            num_classes,
+            nms_score_threshold,
+            nms_iou_threshold,
+            map_iou_threshold
+        )
+
+        print_elapsed_time("Validation Time", val_start_time, device)
+
+        print(f"\nTrain Loss: {train_loss:.4f}")
+        print(f"Validation Loss: {val_loss:.4f}")
+        print(f"mAP: {map_score:.4f}")
         
-        # if best_loss > val_loss:
-        #     best_loss = val_loss
-        #     torch.save(model.state_dict(), best_model_path)
-        #     print(f"Best model saved (val_loss: {best_loss:.4f})")
+        if best_loss > val_loss:
+            best_loss = val_loss
+            save_start_time = time.perf_counter()
+            torch.save(model.state_dict(), best_model_path)
+            print_elapsed_time("Best Model Save Time", save_start_time, device)
+            print(f"Best model saved (val_loss: {best_loss:.4f})")
 
-        # checkpoint = {
-        #     'epoch': epoch,
-        #     'model_state_dict': model.state_dict(),
-        #     'optimizer_state_dict': optimizer.state_dict(),
-        #     'train_loss': train_loss,
-        #     'val_loss': val_loss,
-        #     'best_loss': best_loss,
-        # }
+        checkpoint = {
+            'epoch': epoch,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'train_loss': train_loss,
+            'val_loss': val_loss,
+            'best_loss': best_loss,
+        }
 
-        # temp_path = checkpoint_path + '.tmp'
+        checkpoint_start_time = time.perf_counter()
+        torch.save(checkpoint, checkpoint_path)
+        print_elapsed_time("Checkpoint Save Time", checkpoint_start_time, device)
 
-        # torch.save(checkpoint, temp_path)
-        # os.replace(temp_path, checkpoint_path)
+        print_elapsed_time("\nEpoch Time", epoch_start_time, device)
 
-        # map_score = mAP(
-        #     predictions,
-        #     ground_truths,
-        #     config.GRID_SIZE,
-        #     config.NUM_CLASSES,
-        #     config.MAP_IOU_THRESHOLD
-        # )
-
-        # print(f"mAP: {map_score:.4f}")
-
-        # # Calculate epoch time
-        # epoch_time = time.perf_counter() - epoch_start_time
-
-        # minutes = int(epoch_time // 60)
-        # seconds = epoch_time % 60
-
-        # print(f"Epoch Time: {minutes}m {seconds:.2f}s")
+        print("-" * 40)

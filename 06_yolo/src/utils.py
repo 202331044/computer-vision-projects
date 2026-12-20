@@ -6,6 +6,76 @@ import torch.nn as nn
 import shutil
 import tarfile
 import os
+import time
+
+def load_checkpoint(
+    checkpoint_path,
+    model,
+    optimizer,
+    device
+):
+    """
+    Load model and optimizer states from checkpoint.
+
+    Returns:
+        start_epoch (int): Epoch to resume training from.
+        best_loss (float): Best loss recorded so far.
+    """
+
+    if os.path.exists(checkpoint_path):
+        checkpoint = torch.load(
+            checkpoint_path,
+            map_location=device,
+            weights_only=False
+        )
+
+        model.load_state_dict(
+            checkpoint['model_state_dict']
+        )
+
+        optimizer.load_state_dict(
+            checkpoint['optimizer_state_dict']
+        )
+
+        start_epoch = checkpoint['epoch'] + 1
+
+        best_loss = checkpoint.get(
+            'best_loss',
+            float('inf')
+        )
+
+        print("=" * 60)
+        print("[INFO] Checkpoint found. Resuming training...")
+        print(f"[INFO] Checkpoint path : {checkpoint_path}")
+        print(f"[INFO] Resumed from epoch : {start_epoch}")
+        print(f"[INFO] Best loss so far : {best_loss:.6f}")
+        print(f"[INFO] Device : {device}")
+        print("[INFO] Model and optimizer states successfully loaded.")
+        print("=" * 60)
+
+    else:
+        start_epoch = 1
+        best_loss = float('inf')
+
+        print("=" * 60)
+        print("[INFO] No checkpoint found.")
+        print("[INFO] Starting training from scratch...")
+        print(f"[INFO] Device : {device}")
+        print("=" * 60)
+
+    return start_epoch, best_loss
+
+def print_elapsed_time(name, start_time, device=None):
+
+    if device is not None and str(device) == 'cuda':
+        torch.cuda.synchronize()
+
+    elapsed_time = time.perf_counter() - start_time
+
+    minutes = int(elapsed_time // 60)
+    seconds = elapsed_time % 60
+
+    print(f"{name}: {minutes}m {seconds:.2f}s")
 
 def convert_boxes(bboxes, grid_size, num_boxes, num_classes):
     """
@@ -101,25 +171,22 @@ def build_optimizer(model, opt_type, init_lr, momentum, weight_decay):
 
     return optimizer
 
-def adjust_learning_rate(optimizer, epoch, base_lr, init_lr, warmup_epochs):
-    if epoch < warmup_epochs:
-        if warmup_epochs == 1:
-            lr = base_lr
-        else:
-            progress = epoch / (warmup_epochs - 1)
-            lr = init_lr + (base_lr - init_lr) * progress
-    elif epoch == 75:
+def adjust_learning_rate(optimizer, epoch, base_lr=0.01,
+                        init_lr=0.001, warmup_epochs=2):
+
+    if epoch <= warmup_epochs:
+        # Linear warm-up
+        progress = epoch / warmup_epochs
+        lr = init_lr + (base_lr - init_lr) * progress
+    elif epoch <= 75:
+        lr = base_lr
+    elif epoch <= 105:
         lr = 0.001
-    elif epoch == 105:
-        lr = 0.0001
     else:
-        return None
+        lr = 0.0001
 
     for param_group in optimizer.param_groups:
         param_group['lr'] = lr
-
-    return lr
-
 
 def load_darknet_weights(model, weight_path, num_conv_layers=20):
 

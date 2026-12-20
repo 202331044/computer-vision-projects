@@ -5,9 +5,9 @@ from torch.utils.data import DataLoader
 from train import train_model
 from model import YOLO
 from torch.utils.data import ConcatDataset
-from utils import load_darknet_weights, build_optimizer, load_dataset
+from utils import load_darknet_weights, build_optimizer, load_dataset, print_elapsed_time
 from config import Config as cf
-
+import time
 
 def run():
     """
@@ -31,7 +31,11 @@ def run():
     Returns:
         None
     """
-    
+    total_start_time = time.perf_counter()
+
+    # 1. Initialize model
+    start_time = time.perf_counter()
+
     model = YOLO(
         cf.GRID_SIZE, 
         cf.NUM_BOXES, 
@@ -55,7 +59,18 @@ def run():
         cf.WEIGHT_DECAY
     )
 
+    print_elapsed_time("Model Initialization", start_time, cf.DEVICE)
+
+    # 2. Load dataset
+    print("\n[Data Loading]")
+    start_time = time.perf_counter()
+
     load_dataset(cf.BASE_DIR, cf.EXTRACT_DIR)
+    print_elapsed_time("Dataset Download / Extraction", start_time, cf.DEVICE)
+
+    # 3. Create train and validation datasets
+    print("\n[Dataset Creation]")
+    start_time = time.perf_counter()
 
     transform = transforms.ToTensor()
 
@@ -99,6 +114,12 @@ def run():
         transform=transform
     )
 
+    print_elapsed_time("Dataset Creation", start_time, cf.DEVICE)
+
+    # 4. Create DataLoaders
+    print("\n[DataLoader Creation]")
+    start_time = time.perf_counter()
+
     train_dataset = ConcatDataset([
         train_2007_dataset,
         train_2012_dataset
@@ -121,18 +142,39 @@ def run():
         shuffle=False,
     )
 
+    print_elapsed_time("DataLoader Creation", start_time, cf.DEVICE)
+
+    print("\nData Loading Complete")
+    print(f"Train Dataset Size: {len(train_dataset)}")
+    print(f"Validation Dataset Size: {len(val_dataset)}")
+    
+    # 5. Train model
+    print("\n[Training]")
+    training_start_time = time.perf_counter()
+
     train_model(
         model, 
         train_loader,
         val_loader,
         optimizer,
         cf.GRID_SIZE, 
-        cf.NUM_BOXES, 
+        cf.NUM_BOXES,
+        cf.NUM_CLASSES ,
+        cf.NMS_SCORE_THRESHOLD,
+        cf.NMS_IOU_THRESHOLD,
+        cf.MAP_IOU_THRESHOLD,
         cf.DEVICE,
         cf.EPOCHS,
         cf.CHECKPOINT_PATH,
         cf.BEST_MODEL_PATH
     )
+    
+    print_elapsed_time("Total Training Time", training_start_time, cf.DEVICE)
+
+    # 6. Total execution time
+    print("\n" + "=" * 40)
+    print_elapsed_time("Total Execution Time", total_start_time, cf.DEVICE)
+    print("=" * 40)
 
 if __name__ == '__main__':
     run()

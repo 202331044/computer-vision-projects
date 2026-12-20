@@ -35,7 +35,7 @@ class Config:
             "tvmonitor",
         ]
 
-    CLASS_TO_IDX  = { name: idx for idx, name in enumerate(CLASS_NAMES)}
+    CLASS_TO_IDX  = {name: idx for idx, name in enumerate(CLASS_NAMES)}
     NUM_CLASSES = len(CLASS_NAMES)
 
     # =========================
@@ -53,7 +53,7 @@ class Config:
     # =========================
     # Training Configuration
     # =========================
-    EPOCHS = 1
+    EPOCHS = 20
     BATCH_SIZE = 32
 
     # =========================
@@ -69,10 +69,6 @@ class Config:
     # Learning Rate Scheduler
     # =========================
     WARMUP_EPOCHS = 10
-
-    LR_STAGE_1 = 75
-    LR_STAGE_2 = 105
-    LR_STAGE_3 = 135
 
     # =========================
     # Evaluation Configuration
@@ -102,7 +98,6 @@ class Config:
     # Checkpoint Configuration
     # =========================
     # Path for saving and resuming the latest training state.
-    CHECKPOINT_PATH = 'checkpoint.pth'
-    
+    CHECKPOINT_PATH = BASE_DIR / 'src/checkpoint.pth'
     # Path for saving the model with the best validation performance.
-    BEST_MODEL_PATH = 'best_model.pth'
+    BEST_MODEL_PATH = BASE_DIR / 'src/best_model.pth'
