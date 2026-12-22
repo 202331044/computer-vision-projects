@@ -53,7 +53,7 @@ class Config:
     # =========================
     # Training Configuration
     # =========================
-    EPOCHS = 20
+    EPOCHS = 40
     BATCH_SIZE = 32
 
     # =========================
